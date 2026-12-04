@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Культурная прогулка за один час</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:#f6f4fa;color:#241d3a}
+main{max-width:860px;margin:auto;padding:24px 16px}
+h1{margin:0 0 4px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.card,.box{background:#fff;border:2px solid #e4dff0;border-radius:14px;padding:16px}
+.card.on{border-color:#4a2f6b;background:#f1ebfa}
+.card h3{margin:6px 0}.icon{font-size:32px}
+button{font:inherit;cursor:pointer;border:0;border-radius:8px;padding:9px 14px;background:#4a2f6b;color:#fff}
+button.alt{background:#e4dff0;color:#241d3a}
+input{font:inherit;padding:9px;border:2px solid #cfc6e3;border-radius:8px;width:130px}
+.box{margin:16px 0}
+.row{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid #eee}
+.status{padding:12px;border-radius:8px;margin-top:12px;font-weight:600}
+.ok{background:#dcf5e4;color:#14532d}.bad{background:#fde2e2;color:#8a1c1c}.info{background:#eeeaf6}
+</style>
+</head>
+<body>
+<main>
+<h1>Культурная прогулка за один час</h1>
+<p>Выберите площадки и узнайте, успеете ли вы обойти их до отъезда.</p>
+<div class="box">
+  <label for="limit"><b>Лимит времени, минут:</b></label>
+  <input id="limit" type="number" min="1" step="1" value="60" inputmode="numeric">
+  <div id="err" role="alert" style="color:#8a1c1c"></div>
+</div>
+<form class="box" id="survey"><h2>Расскажите о себе</h2>
+<p><label>Бюджет, ₸ (цены учебные: домбра 1000, орнамент 2000, фото 500)<br><input id="budget" type="number" min="0" step="1" value="3000" required></label></p>
+<p>Что интересно?<br><label><input type="checkbox" name="i" value="Музыка" style="width:auto"> Музыка</label> <label><input type="checkbox" name="i" value="Ремёсла" style="width:auto"> Ремёсла</label> <label><input type="checkbox" name="i" value="История" style="width:auto"> История</label></p>
+<p><label>С кем идёте? <select id="company"><option>один</option><option>с семьёй</option><option>с друзьями</option></select></label>
+<label>Язык ответа <select id="language"><option>русский</option><option>қазақша</option><option>English</option></select></label></p>
+<button id="go">Составить маршрут с ИИ</button><div id="guide" aria-live="polite"></div></form>
+<div class="cards" id="cards"></div>
+<section class="box" aria-live="polite"><h2>Ваш маршрут</h2><div id="result"></div></section>
+</main>
+<script>
+const PLACES=[
+ {id:'dombra',name:'Зал домбры',theme:'Музыка',min:20,icon:'🎵'},
+ {id:'ornament',name:'Мастерская орнамента',theme:'Ремёсла',min:30,icon:'🧵'},
+ {id:'photo',name:'Фотогалерея',theme:'История',min:15,icon:'📷'}];
+const WALK=5;
+let route=[]; // id в порядке выбора
+
+function calc(ids){
+  const visits=ids.reduce((s,id)=>s+PLACES.find(p=>p.id===id).min,0);
+  const walks=Math.max(0,ids.length-1)*WALK;
+  return {visits,walks,total:visits+walks};
+}
+// Лучший вариант без одной остановки: укладывается в лимит и самый длинный
+function suggest(ids,limit){
+  if(ids.length<2) return null;
+  let best=null;
+  for(const id of ids){
+    const rest=ids.filter(x=>x!==id), t=calc(rest).total;
+    if(t<=limit && (!best||t>best.total)) best={remove:id,rest,total:t};
+  }
+  return best;
+}
+function parseLimit(v){
+  return /^\d+$/.test(v.trim()) && Number(v)>0 ? Number(v) : null;
+}
+
+const $=id=>document.getElementById(id);
+const place=id=>PLACES.find(p=>p.id===id);
+function toggle(id){
+  route=route.includes(id)?route.filter(x=>x!==id):[...route,id];
+  render();
+}
+function render(){
+  $('cards').innerHTML=PLACES.map(p=>{
+    const on=route.includes(p.id);
+    return `<article class="card ${on?'on':''}"><div class="icon">${p.icon}</div><h3>${p.name}</h3>
+    <p>${p.theme} · ${p.min} мин</p><button class="${on?'alt':''}" data-id="${p.id}">${on?'Убрать':'Добавить'}</button></article>`;
+  }).join('');
+  const input=$('limit');
+  const limit=input.validity.badInput?null:parseLimit(input.value);
+  $('err').textContent=limit===null?'Введите целое положительное число минут.':'';
+  if(!route.length){$('result').innerHTML='<div class="status info">Маршрут пуст. Добавьте хотя бы одну площадку.</div>';return;}
+  const r=calc(route);
+  let h=route.map((id,i)=>`<div class="row"><span>${i+1}. ${place(id).name} — ${place(id).min} мин</span><button class="alt" data-id="${id}">Убрать</button></div>`).join('');
+  h+=`<p>Время визитов: <b>${r.visits} мин</b><br>Время переходов: <b>${r.walks} мин</b><br>Итого: <b>${r.total} мин</b></p>`;
+  if(limit===null) h+='<div class="status info">Укажите корректный лимит, чтобы проверить маршрут.</div>';
+  else if(r.total<=limit){
+    const left=limit-r.total;
+    h+=`<div class="status ok">${left?`Вы успеваете! В запасе ${left} мин.`:'Вы укладываетесь точно в срок.'}</div>`;
+  } else {
+    h+=`<div class="status bad">Лимит превышен на ${r.total-limit} мин.</div>`;
+    const s=suggest(route,limit);
+    if(s) h+=`<div class="status info">Совет: убрать «${place(s.remove).name}».<br>До: ${r.total} мин → после: ${s.total} мин (лимит ${limit}).<br><br><button id="apply" data-id="${s.remove}">Согласен, убрать</button></div>`;
+    else h+=`<div class="status info">Решения нет: ${route.length<2?'это единственный визит, а маршрут должен сохранить хотя бы один.':'удаления одной остановки недостаточно.'} Увеличьте лимит или измените выбор.</div>`;
+  }
+  $('result').innerHTML=h;
+}
+document.addEventListener('click',e=>{const b=e.target.closest('button[data-id]');if(b)toggle(b.dataset.id);});
+$('limit').addEventListener('input',render);
+$('survey').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const minutes=parseLimit($('limit').value);
+  if(minutes===null){$('limit').focus();return;}
+  const box=$('guide');$('go').disabled=true;box.textContent='ИИ составляет маршрут…';
+  try{
+    const r=await fetch('/api/route',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({minutes,budget:Number($('budget').value),company:$('company').value,language:$('language').value,interests:[...document.querySelectorAll('[name=i]:checked')].map(x=>x.value)})});
+    const d=await r.json();if(!r.ok) throw new Error(d.error);
+    route=d.route.filter(place);render();
+    box.textContent='';
+    const add=t=>{const p=document.createElement('p');p.textContent=t;box.append(p)};
+    add((d.source==='ai'?'🤖 ИИ-гид: ':'ℹ️ ')+d.intro);
+    route.forEach(id=>d.stops[id]&&add(place(id).name+': '+d.stops[id]));
+    if(d.tip) add('Совет: '+d.tip);
+  }catch(err){box.textContent='Не получилось: '+err.message+'. Запустите server.js и откройте http://localhost:3000';}
+  $('go').disabled=false;
+});
+render();
+</script>
+</body>
+</html>
